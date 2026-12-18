@@ -1,110 +1,347 @@
+import bcrypt from "bcryptjs";
+import Attempt from "../Models/Attempt.js";
 import Category from "../Models/Category.js";
 import Package from "../Models/Package.js";
 import Question from "../Models/Question.js";
 import QuestionSet from "../Models/QuestionSet.js";
+import StudyMaterial from "../Models/StudyMaterial.js";
+import User from "../Models/User.js";
+import { curriculum } from "./curriculumData.js";
+import { syncAllUsersStats } from "./syncUserStats.js";
 
-const lessons = [
-  {
-    slug: "early-states",
-    title: "Buổi đầu dựng nước",
-    period: "Thời Văn Lang - Âu Lạc",
-    summary: "Từ nhà nước Văn Lang đến thành Cổ Loa và những dấu mốc đầu tiên.",
-    accent: "#c65d3a",
-    questions: [
-      { prompt: "Nhà nước Văn Lang gắn với các vua nào?", options: ["Vua Hùng", "An Dương Vương", "Ngô Quyền", "Đinh Tiên Hoàng"], answerIndex: 0, explanation: "Các vua Hùng là những người đứng đầu nhà nước Văn Lang." },
-      { prompt: "Kinh đô của nước Âu Lạc được đặt ở đâu?", options: ["Phong Châu", "Cổ Loa", "Hoa Lư", "Thăng Long"], answerIndex: 1, explanation: "An Dương Vương xây thành Cổ Loa và chọn nơi đây làm kinh đô Âu Lạc." },
-      { prompt: "Thành Cổ Loa thuộc địa bàn Hà Nội ngày nay, tại huyện nào?", options: ["Đông Anh", "Ba Vì", "Gia Lâm", "Thanh Trì"], answerIndex: 0, explanation: "Di tích thành Cổ Loa hiện nằm ở huyện Đông Anh, Hà Nội." }
-    ]
-  },
-  {
-    slug: "independence",
-    title: "Giành lại độc lập",
-    period: "Thế kỷ I - thế kỷ X",
-    summary: "Những cuộc khởi nghĩa và chiến thắng mở ra thời kỳ tự chủ lâu dài.",
-    accent: "#42766a",
-    questions: [
-      { prompt: "Hai Bà Trưng phất cờ khởi nghĩa vào năm nào?", options: ["Năm 40", "Năm 248", "Năm 542", "Năm 938"], answerIndex: 0, explanation: "Cuộc khởi nghĩa Hai Bà Trưng bùng nổ vào mùa xuân năm 40." },
-      { prompt: "Ai lãnh đạo chiến thắng Bạch Đằng năm 938?", options: ["Lý Bí", "Ngô Quyền", "Mai Thúc Loan", "Phùng Hưng"], answerIndex: 1, explanation: "Ngô Quyền lãnh đạo quân dân đánh bại quân Nam Hán trên sông Bạch Đằng năm 938." },
-      { prompt: "Trận Bạch Đằng năm 938 đánh bại quân xâm lược nào?", options: ["Quân Tống", "Quân Nguyên", "Quân Nam Hán", "Quân Minh"], answerIndex: 2, explanation: "Chiến thắng Bạch Đằng năm 938 chấm dứt ách đô hộ của nhà Nam Hán." }
-    ]
-  },
-  {
-    slug: "ly-tran",
-    title: "Đại Việt thời Lý - Trần",
-    period: "Thế kỷ XI - thế kỷ XIV",
-    summary: "Dời đô, xây dựng quốc gia và ba lần kháng chiến chống quân Nguyên.",
-    accent: "#b78a3c",
-    questions: [
-      { prompt: "Lý Công Uẩn dời đô từ Hoa Lư ra Đại La vào năm nào?", options: ["Năm 968", "Năm 1009", "Năm 1010", "Năm 1054"], answerIndex: 2, explanation: "Năm 1010, Lý Công Uẩn ban Chiếu dời đô và đổi tên Đại La thành Thăng Long." },
-      { prompt: "Ai là vị tướng chỉ huy tiêu biểu trong kháng chiến chống Nguyên - Mông thời Trần?", options: ["Trần Hưng Đạo", "Lê Hoàn", "Lý Thường Kiệt", "Nguyễn Trãi"], answerIndex: 0, explanation: "Trần Hưng Đạo, tức Trần Quốc Tuấn, là tổng chỉ huy quân đội nhà Trần." },
-      { prompt: "Chiến thắng Bạch Đằng năm 1288 gắn với triều đại nào?", options: ["Nhà Ngô", "Nhà Lý", "Nhà Trần", "Nhà Lê sơ"], answerIndex: 2, explanation: "Quân dân nhà Trần đại thắng quân Nguyên trên sông Bạch Đằng năm 1288." }
-    ]
-  },
-  {
-    slug: "modern-vietnam",
-    title: "Việt Nam hiện đại",
-    period: "1945 - 1975",
-    summary: "Cách mạng Tháng Tám, Điện Biên Phủ và ngày thống nhất đất nước.",
-    accent: "#b34c51",
-    questions: [
-      { prompt: "Nước Việt Nam Dân chủ Cộng hòa ra đời vào ngày nào?", options: ["2/9/1945", "19/8/1945", "7/5/1954", "30/4/1975"], answerIndex: 0, explanation: "Ngày 2/9/1945, Chủ tịch Hồ Chí Minh đọc Tuyên ngôn Độc lập tại Quảng trường Ba Đình." },
-      { prompt: "Chiến thắng Điện Biên Phủ kết thúc vào ngày nào?", options: ["19/12/1946", "7/5/1954", "21/7/1954", "30/4/1975"], answerIndex: 1, explanation: "Chiến dịch Điện Biên Phủ toàn thắng ngày 7/5/1954." },
-      { prompt: "Ngày giải phóng miền Nam, thống nhất đất nước là ngày nào?", options: ["2/9/1945", "7/5/1954", "27/1/1973", "30/4/1975"], answerIndex: 3, explanation: "Ngày 30/4/1975, chiến dịch Hồ Chí Minh toàn thắng, miền Nam được giải phóng." }
-    ]
+const LEGACY_COVER_IMAGES = new Set([
+  "/assets/images/iv.png",
+  "/assets/images/daiviet.jpg",
+  "/assets/images/lytran.jpg",
+  "/assets/images/old-document.png",
+  "/assets/images/old-province-map.png",
+  "/assets/images/su1.jpg",
+  "/assets/images/vnhd.jpg",
+  "/assets/images/su2.jpg"
+]);
+
+async function syncPackage(lesson, categoryId, order) {
+  let learningPackage = await Package.findOne({ name: lesson.title });
+  if (!learningPackage) {
+    learningPackage = await Package.create({
+      categoryId,
+      name: lesson.title,
+      description: lesson.summary,
+      image: lesson.coverImage || "",
+      difficulty: lesson.difficulty || "medium",
+      order,
+      totalScore: 0,
+      estimatedTime: 10,
+      status: "active"
+    });
+  } else {
+    learningPackage.categoryId = categoryId;
+    learningPackage.description = lesson.summary;
+    if ((!learningPackage.image || LEGACY_COVER_IMAGES.has(learningPackage.image)) && lesson.coverImage) {
+      learningPackage.image = lesson.coverImage;
+    }
+    learningPackage.difficulty = lesson.difficulty || learningPackage.difficulty || "medium";
+    learningPackage.order = order;
+    learningPackage.status = "active";
+    await learningPackage.save();
   }
-];
+  return learningPackage;
+}
+
+async function syncQuestionSet(learningPackageId, lesson, setDef, setIndex) {
+  let questionSet = await QuestionSet.findOne({
+    packageId: learningPackageId,
+    $or: [{ sequenceOrder: setIndex }, { order: setIndex }]
+  });
+
+  const unlockCondition = setIndex === 0 ? null : { type: "complete_previous_set" };
+  if (!questionSet) {
+    questionSet = await QuestionSet.create({
+      packageId: learningPackageId,
+      name: setDef.name.slice(0, 120),
+      description: (setDef.description || lesson.summary).slice(0, 2000),
+      sequenceOrder: setIndex,
+      order: setIndex,
+      difficulty: setDef.difficulty || lesson.difficulty || "medium",
+      score: setDef.questions.length,
+      timeLimit: 0,
+      unlockCondition,
+      status: "active"
+    });
+  } else {
+    questionSet.name = setDef.name.slice(0, 120);
+    questionSet.description = (setDef.description || lesson.summary).slice(0, 2000);
+    questionSet.sequenceOrder = setIndex;
+    questionSet.order = setIndex;
+    questionSet.difficulty = setDef.difficulty || lesson.difficulty || "medium";
+    questionSet.timeLimit = 0;
+    questionSet.unlockCondition = unlockCondition;
+    questionSet.status = "active";
+    await questionSet.save();
+  }
+
+  for (const [qIndex, question] of setDef.questions.entries()) {
+    const existingQuestion = await Question.findOne({
+      questionSetId: questionSet._id,
+      $or: [{ content: question.prompt }, { prompt: question.prompt }]
+    });
+
+    if (!existingQuestion) {
+      await Question.create({
+        questionSetId: questionSet._id,
+        content: question.prompt,
+        prompt: question.prompt,
+        options: question.options,
+        correctAnswer: question.answerIndex,
+        answerIndex: question.answerIndex,
+        explanation: question.explanation,
+        difficulty: question.difficulty || setDef.difficulty || lesson.difficulty || "medium",
+        score: question.score ?? 1,
+        sequenceOrder: qIndex,
+        order: qIndex
+      });
+    } else {
+      existingQuestion.sequenceOrder = qIndex;
+      existingQuestion.order = qIndex;
+      if (!existingQuestion.explanation && question.explanation) {
+        existingQuestion.explanation = question.explanation;
+      }
+      await existingQuestion.save();
+    }
+  }
+
+  const questionCount = await Question.countDocuments({ questionSetId: questionSet._id });
+  if (questionSet.score !== questionCount) {
+    questionSet.score = questionCount;
+    await questionSet.save();
+  }
+  return questionCount;
+}
 
 export async function seedDatabase() {
-  if (await Package.exists({})) return;
-
-  for (const [order, lesson] of lessons.entries()) {
+  for (const [order, lesson] of curriculum.entries()) {
     const category = await Category.findOneAndUpdate(
       { name: lesson.period },
       {
         $setOnInsert: {
           name: lesson.period,
           description: `Giai đoạn lịch sử: ${lesson.period}`,
-          image: "",
+          image: lesson.coverImage || "",
           status: "active"
         }
       },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );
 
-    const learningPackage = await Package.create({
-      categoryId: category._id,
-      name: lesson.title,
-      description: lesson.summary,
-      difficulty: "medium",
-      order,
-      totalScore: lesson.questions.length,
-      estimatedTime: lesson.questions.length * 2,
-      status: "active"
-    });
+    const learningPackage = await syncPackage(lesson, category._id, order);
 
-    for (const [index, question] of lesson.questions.entries()) {
-      const questionSet = await QuestionSet.create({
-        packageId: learningPackage._id,
-        name: `Chặng ${index + 1}: ${lesson.title}`.slice(0, 120),
-        description: lesson.summary.slice(0, 2000),
-        sequenceOrder: index,
-        difficulty: question.difficulty || "medium",
-        score: question.score ?? 1,
-        timeLimit: 0,
-        unlockCondition: index === 0 ? null : { type: "complete_previous_set" },
+    let totalQuestions = 0;
+    for (const [setIndex, setDef] of lesson.questionSets.entries()) {
+      totalQuestions += await syncQuestionSet(learningPackage._id, lesson, setDef, setIndex);
+    }
+
+    learningPackage.totalScore = totalQuestions;
+    learningPackage.estimatedTime = Math.max(5, Math.round(totalQuestions * 1.5));
+    await learningPackage.save();
+
+    await StudyMaterial.findOneAndUpdate(
+      { slug: lesson.slug },
+      {
+        $set: {
+          slug: lesson.slug,
+          packageId: learningPackage._id,
+          categoryId: category._id,
+          title: lesson.title,
+          period: lesson.period,
+          summary: lesson.material.summary,
+          readMinutes: lesson.readMinutes || 5,
+          difficulty: lesson.difficulty || "medium",
+          coverImage: lesson.coverImage || "",
+          timeline: lesson.material.timeline,
+          sections: lesson.material.sections,
+          keyFigures: lesson.material.keyFigures,
+          examTips: lesson.material.examTips,
+          order,
+          status: "active"
+        }
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+  }
+
+  await repairLegacyAttempts();
+  await seedDemoLeaderboard();
+  await ensureDefaultAdmin();
+  await syncAllUsersStats();
+}
+
+async function ensureDefaultAdmin() {
+  if (await User.exists({ role: "admin" })) return;
+  await User.create({
+    name: "Quản trị viên Sử Ký",
+    email: "admin@suky.edu.vn",
+    passwordHash: await bcrypt.hash("Admin@123456", 12),
+    role: "admin",
+    status: "active"
+  });
+}
+
+function escapeRegex(value = "") {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+async function repairLegacyAttempts() {
+  const brokenAttempts = await Attempt.find({
+    $or: [
+      { userId: { $exists: false } },
+      { userId: null },
+      { questionSetId: { $exists: false } },
+      { questionSetId: null },
+      { status: { $exists: false } }
+    ]
+  }).lean();
+
+  if (!brokenAttempts.length) return;
+
+  const fallbackSet = await QuestionSet.findOne({ status: "active" })
+    .sort({ sequenceOrder: 1, order: 1, _id: 1 })
+    .select("_id")
+    .lean();
+
+  for (const attempt of brokenAttempts) {
+    let userId = attempt.userId || attempt.user || null;
+    if (!userId && attempt.studentName) {
+      const pattern = new RegExp(`^${escapeRegex(attempt.studentName.trim())}$`, "i");
+      const matchedUser = await User.findOne({
+        $or: [{ name: pattern }, { fullName: pattern }]
+      })
+        .select("_id")
+        .lean();
+      userId = matchedUser?._id || null;
+    }
+
+    const questionSetId = attempt.questionSetId || fallbackSet?._id || null;
+    if (!userId || !questionSetId) continue;
+
+    const totalQuestions = Number(attempt.totalQuestions) || attempt.answers?.length || 0;
+    const score = Number(attempt.score) || 0;
+    const correctAnswers = Number(attempt.correctAnswers) || score;
+
+    await Attempt.updateOne(
+      { _id: attempt._id },
+      {
+        $set: {
+          userId,
+          questionSetId,
+          correctAnswers,
+          wrongAnswers: Math.max(0, totalQuestions - correctAnswers),
+          accuracy: totalQuestions ? Math.round((correctAnswers / totalQuestions) * 100) : 0,
+          completedAt: attempt.completedAt || attempt.createdAt || new Date(),
+          status: attempt.status === "abandoned" ? "abandoned" : "completed"
+        }
+      }
+    );
+  }
+}
+
+const demoStudents = [
+  { name: "Nguyễn Gia Huy", email: "nguyengiahuy.demo@suky.edu.vn", setCount: 10, missEvery: 0 },
+  { name: "Trần Minh Anh", email: "tranminhanh.demo@suky.edu.vn", setCount: 9, missEvery: 14 },
+  { name: "Lê Hoàng Nam", email: "lehoangnam.demo@suky.edu.vn", setCount: 8, missEvery: 10 },
+  { name: "Phạm Khánh Linh", email: "phamkhanhlinh.demo@suky.edu.vn", setCount: 7, missEvery: 8 },
+  { name: "Vũ Thành Đạt", email: "vuthanhdat.demo@suky.edu.vn", setCount: 6, missEvery: 7 },
+  { name: "Hoàng Ngọc Mai", email: "hoangngocmai.demo@suky.edu.vn", setCount: 5, missEvery: 6 },
+  { name: "Đặng Quốc Bảo", email: "dangquocbao.demo@suky.edu.vn", setCount: 4, missEvery: 5 },
+  { name: "Bùi Hải Anh", email: "buihaianh.demo@suky.edu.vn", setCount: 3, missEvery: 4 }
+];
+
+async function seedDemoLeaderboard() {
+  const packages = await Package.find({ status: "active" })
+    .sort({ order: 1, _id: 1 })
+    .select("_id")
+    .lean();
+  if (!packages.length) return;
+
+  const packageOrder = new Map(packages.map((pkg, idx) => [String(pkg._id), idx]));
+  const allSets = await QuestionSet.find({
+    packageId: { $in: packages.map((p) => p._id) },
+    status: "active"
+  })
+    .sort({ sequenceOrder: 1, order: 1, _id: 1 })
+    .lean();
+  if (!allSets.length) return;
+
+  allSets.sort((a, b) => {
+    const pkgDiff = (packageOrder.get(String(a.packageId)) ?? 99) - (packageOrder.get(String(b.packageId)) ?? 99);
+    if (pkgDiff !== 0) return pkgDiff;
+    return (a.sequenceOrder ?? a.order ?? 0) - (b.sequenceOrder ?? b.order ?? 0);
+  });
+
+  const questionsBySetId = new Map();
+  const questions = await Question.find({ questionSetId: { $in: allSets.map((s) => s._id) } })
+    .select("_id questionSetId options answerIndex")
+    .sort({ sequenceOrder: 1, order: 1, _id: 1 })
+    .lean();
+
+  for (const question of questions) {
+    const key = String(question.questionSetId);
+    const list = questionsBySetId.get(key) || [];
+    list.push(question);
+    questionsBySetId.set(key, list);
+  }
+
+  let sharedPasswordHash = null;
+
+  for (const [studentIdx, demo] of demoStudents.entries()) {
+    let user = await User.findOne({ email: demo.email }).select("_id name").lean();
+    if (!user) {
+      if (!sharedPasswordHash) {
+        sharedPasswordHash = await bcrypt.hash("SuKyDemo@2026", 10);
+      }
+      const created = await User.create({
+        name: demo.name,
+        email: demo.email,
+        passwordHash: sharedPasswordHash,
+        role: "student",
         status: "active"
       });
+      user = { _id: created._id, name: created.name };
+    }
 
-      await Question.create({
-        questionSetId: questionSet._id,
-        content: question.prompt,
-        options: question.options,
-        correctAnswer: question.answerIndex,
-        answerIndex: question.answerIndex,
-        explanation: question.explanation,
-        difficulty: question.difficulty || "medium",
-        score: question.score ?? 1,
-        sequenceOrder: 0
+    if (await Attempt.exists({ userId: user._id })) continue;
+
+    const targetSets = allSets.slice(0, demo.setCount);
+    let questionCounter = 0;
+
+    for (const [setIdx, setItem] of targetSets.entries()) {
+      const setQuestions = questionsBySetId.get(String(setItem._id)) || [];
+      if (!setQuestions.length) continue;
+
+      const answers = [];
+      let score = 0;
+
+      for (const question of setQuestions) {
+        questionCounter += 1;
+        const shouldMiss = demo.missEvery > 0 && questionCounter % demo.missEvery === 0;
+        const correctIdx = Number.isInteger(question.answerIndex) ? question.answerIndex : 0;
+        const selectedIndex = shouldMiss ? (correctIdx + 1) % 4 : correctIdx;
+        if (selectedIndex === correctIdx) score += 1;
+        answers.push({ question: question._id, selectedIndex });
+      }
+
+      const completedAt = new Date(Date.now() - (studentIdx * 3 + setIdx + 1) * 3600 * 1000);
+      await Attempt.create({
+        userId: user._id,
+        questionSetId: setItem._id,
+        studentName: user.name,
+        answers,
+        score,
+        correctAnswers: score,
+        wrongAnswers: setQuestions.length - score,
+        totalQuestions: setQuestions.length,
+        timeSpent: setQuestions.length * 18,
+        status: "completed",
+        completedAt
       });
     }
   }

@@ -2,8 +2,13 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import Attempt from "../Models/Attempt.js";
 import Category from "../Models/Category.js";
+import MistakeProgress from "../Models/MistakeProgress.js";
 import Package from "../Models/Package.js";
+import Progress from "../Models/Progress.js";
+import Question from "../Models/Question.js";
 import QuestionSet from "../Models/QuestionSet.js";
+import Ranking from "../Models/Ranking.js";
+import StudyMaterial from "../Models/StudyMaterial.js";
 import User from "../Models/User.js";
 
 const adminSecret = () => process.env.ADMIN_JWT_SECRET || "local-admin-development-secret";
@@ -77,34 +82,71 @@ export async function adminCurrentUser(request, response) {
 }
 
 export async function adminOverview(_request, response) {
-  const [students, admins, packages, questionSets, attempts] = await Promise.all([
+  const [
+    students,
+    admins,
+    packages,
+    questionSets,
+    questions,
+    materials,
+    rankings,
+    progress,
+    mistakes,
+    attempts,
+    categories,
+    latestUsers,
+    latestAttempts,
+    topRankings
+  ] = await Promise.all([
     User.countDocuments({ role: "student" }),
     User.countDocuments({ role: "admin" }),
     Package.countDocuments({}),
     QuestionSet.countDocuments({}),
-    Attempt.countDocuments({})
+    Question.countDocuments({}),
+    StudyMaterial.countDocuments({}),
+    Ranking.countDocuments({}),
+    Progress.countDocuments({}),
+    MistakeProgress.countDocuments({}),
+    Attempt.countDocuments({}),
+    Category.countDocuments({}),
+    User.find({})
+      .sort({ createdAt: -1 })
+      .limit(8)
+      .select("name fullName email role status totalScore createdAt")
+      .lean(),
+    Attempt.find({})
+      .sort({ createdAt: -1 })
+      .limit(8)
+      .select("studentName score correctAnswers totalQuestions accuracy completedAt createdAt")
+      .lean(),
+    Ranking.find({})
+      .sort({ totalScore: -1, completedSets: -1, updatedAt: 1 })
+      .limit(10)
+      .populate("userId", "name fullName email")
+      .lean()
   ]);
 
-  const latestUsers = await User.find({})
-    .sort({ createdAt: -1 })
-    .limit(5)
-    .select("name fullName email role status createdAt")
-    .lean();
-
-  const latestAttempts = await Attempt.find({})
-    .sort({ createdAt: -1 })
-    .limit(5)
-    .select("studentName score correctAnswers totalQuestions accuracy completedAt createdAt")
-    .lean();
-
   response.json({
-    totals: { students, admins, packages, questionSets, attempts, categories: await Category.countDocuments({}) },
+    totals: {
+      students,
+      admins,
+      packages,
+      questionSets,
+      questions,
+      materials,
+      rankings,
+      progress,
+      mistakes,
+      attempts,
+      categories
+    },
     latestUsers: latestUsers.map((user) => ({
       id: user._id.toString(),
       name: user.name || user.fullName || "Chưa đặt tên",
       email: user.email,
       role: user.role,
       status: user.status || "active",
+      totalScore: Number(user.totalScore) || 0,
       createdAt: user.createdAt
     })),
     latestAttempts: latestAttempts.map((attempt) => ({
@@ -114,6 +156,17 @@ export async function adminOverview(_request, response) {
       totalQuestions: attempt.totalQuestions,
       accuracy: attempt.accuracy,
       completedAt: attempt.completedAt || attempt.createdAt
-    }))
+    })),
+    topRankings: topRankings
+      .filter((entry) => entry.userId)
+      .map((entry, idx) => ({
+        rank: idx + 1,
+        userId: entry.userId._id.toString(),
+        name: entry.userId.name || entry.userId.fullName || "Học viên",
+        email: entry.userId.email,
+        totalScore: Number(entry.totalScore) || 0,
+        completedPackages: Number(entry.completedPackages) || 0,
+        completedSets: Number(entry.completedSets) || 0
+      }))
   });
 }

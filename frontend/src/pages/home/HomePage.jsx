@@ -34,7 +34,7 @@ const steps = [
   { number: "BƯỚC 03", title: "Xem lại và ghi nhớ", text: "Kiểm tra kết quả, đáp án và lời giải thích." }
 ];
 
-export default function LandingPage({ onLogin, onSignup, onStartFree }) {
+export default function LandingPage({ onLogin, onSignup, onStartFree, onNavigate }) {
   const [topics, setTopics] = useState([]);
   const [picked, setPicked] = useState(null);
   const [topicsLoaded, setTopicsLoaded] = useState(false);
@@ -97,7 +97,12 @@ export default function LandingPage({ onLogin, onSignup, onStartFree }) {
       <nav className="lp-nav">
         <div className="lp-wrap">
           <a href="#top" className="lp-logo" aria-label="Sử Ký, trang chủ"><BrandMark small /><span>Sử Ký<small>ÔN TẬP LỊCH SỬ VIỆT NAM</small></span></a>
-          <div className="lp-links"><a href="#kham-pha">Khám phá</a><a href="#tinh-nang">Tính năng</a><a href="#chuyen-de">Chuyên đề</a></div>
+          <div className="lp-links">
+            <a href="#kham-pha">Khám phá</a>
+            <a href="#tinh-nang">Tính năng</a>
+            <a href="#chuyen-de">Chuyên đề</a>
+            {onNavigate && <a href="/materials" onClick={(event) => { event.preventDefault(); onNavigate("/materials"); }}>Tài liệu</a>}
+          </div>
           <div className="right"><button className="lp-login-link" onClick={onLogin}>Đăng nhập</button><button className="lp-btn amber sm" onClick={onStartFree}>Bắt đầu ôn tập <ArrowRight size={15} /></button></div>
         </div>
       </nav>

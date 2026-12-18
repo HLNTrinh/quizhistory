@@ -2,6 +2,8 @@ import mongoose from "mongoose";
 import Attempt from "../Models/Attempt.js";
 import Package from "../Models/Package.js";
 import Question from "../Models/Question.js";
+import User from "../Models/User.js";
+import { computeUserMistakeStats } from "./ReviewController.js";
 
 export async function getLeaderboard(request, response) {
   const page = Math.max(1, Number.parseInt(request.query.page, 10) || 1);
@@ -10,20 +12,43 @@ export async function getLeaderboard(request, response) {
   const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const userId = request.user.sub;
 
-  const [result] = await Attempt.aggregate([
-    { $match: { status: { $nin: ["abandoned", "in_progress"] } } },
+  const [result] = await User.aggregate([
+    { $match: { role: { $ne: "admin" }, status: { $ne: "locked" } } },
     {
-      $addFields: {
-        rankingUserId: { $ifNull: ["$user", "$userId"] }
+      $lookup: {
+        from: "attempts",
+        let: { uid: "$_id" },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $and: [
+                  { $eq: [{ $ifNull: ["$userId", "$user"] }, "$$uid"] },
+                  { $not: { $in: ["$status", ["abandoned", "in_progress"]] } }
+                ]
+              }
+            }
+          }
+        ],
+        as: "userAttempts"
       }
     },
-    { $match: { rankingUserId: { $ne: null } } },
     {
-      $group: {
-        _id: "$rankingUserId",
-        totalScore: { $sum: "$score" },
-        attempts: { $sum: 1 },
-        questionSetIds: { $addToSet: "$questionSetId" }
+      $addFields: {
+        totalScore: { $sum: "$userAttempts.score" },
+        attempts: { $size: "$userAttempts" },
+        questionSetIds: {
+          $setUnion: [
+            {
+              $filter: {
+                input: "$userAttempts.questionSetId",
+                as: "questionSetId",
+                cond: { $ne: ["$$questionSetId", null] }
+              }
+            },
+            []
+          ]
+        }
       }
     },
     {
@@ -35,42 +60,21 @@ export async function getLeaderboard(request, response) {
       }
     },
     {
-      $addFields: {
-        completedSets: {
-          $size: {
-            $filter: {
-              input: "$questionSetIds",
-              as: "questionSetId",
-              cond: { $ne: ["$$questionSetId", null] }
-            }
-          }
-        },
-        packageIds: {
-          $setUnion: [
-            { $map: { input: "$questionSets", as: "questionSet", in: "$$questionSet.packageId" } },
-            []
-          ]
-        }
-      }
-    },
-    {
-      $lookup: {
-        from: "users",
-        localField: "_id",
-        foreignField: "_id",
-        as: "user"
-      }
-    },
-    { $unwind: "$user" },
-    {
       $project: {
         _id: 0,
         userId: "$_id",
-        name: { $ifNull: ["$user.name", "$user.fullName"] },
-        avatar: { $ifNull: ["$user.avatar", ""] },
+        name: { $ifNull: ["$name", "$fullName"] },
+        avatar: { $ifNull: ["$avatar", ""] },
         totalScore: 1,
-        completedSets: 1,
-        completedPackages: { $size: "$packageIds" },
+        completedSets: { $size: "$questionSetIds" },
+        completedPackages: {
+          $size: {
+            $setUnion: [
+              { $map: { input: "$questionSets", as: "questionSet", in: "$$questionSet.packageId" } },
+              []
+            ]
+          }
+        },
         attempts: 1
       }
     },
@@ -84,11 +88,18 @@ export async function getLeaderboard(request, response) {
       $facet: {
         entries: [
           ...(escapedSearch ? [{ $match: { name: { $regex: escapedSearch, $options: "i" } } }] : []),
-          { $sort: { rank: 1 } },
+          { $sort: { rank: 1, completedSets: -1, attempts: -1, name: 1 } },
           { $skip: (page - 1) * pageSize },
           { $limit: pageSize }
         ],
-        podium: [{ $limit: 3 }],
+        podium: [
+          { $sort: { rank: 1, completedSets: -1, attempts: -1, name: 1 } },
+          { $limit: 3 }
+        ],
+        chartTop: [
+          { $sort: { rank: 1, completedSets: -1, attempts: -1, name: 1 } },
+          { $limit: 8 }
+        ],
         currentUser: [{ $match: { userId: new mongoose.Types.ObjectId(userId) } }],
         total: [
           ...(escapedSearch ? [{ $match: { name: { $regex: escapedSearch, $options: "i" } } }] : []),
@@ -102,6 +113,7 @@ export async function getLeaderboard(request, response) {
   response.json({
     entries: result?.entries || [],
     podium: result?.podium || [],
+    chartTop: result?.chartTop || [],
     currentUser: result?.currentUser[0] || null,
     page,
     pageSize,
@@ -112,7 +124,7 @@ export async function getLeaderboard(request, response) {
 
 export async function getDashboard(request, response) {
   const userId = request.user.sub;
-  const [questionCount, packageCount, attempts, recentAttempts] = await Promise.all([
+  const [questionCount, packageCount, attempts, recentAttempts, mistakeStats] = await Promise.all([
     Question.countDocuments(),
     Package.countDocuments({ status: "active" }),
     Attempt.find({ userId, status: "completed" }).select("score correctAnswers totalQuestions").lean(),
@@ -120,7 +132,8 @@ export async function getDashboard(request, response) {
       .populate("questionSetId", "name")
       .sort({ createdAt: -1 })
       .limit(5)
-      .lean()
+      .lean(),
+    computeUserMistakeStats(userId)
   ]);
 
   const answered = attempts.reduce((total, attempt) => total + attempt.totalQuestions, 0);
@@ -131,6 +144,7 @@ export async function getDashboard(request, response) {
     packageCount,
     attempts: attempts.length,
     accuracy: answered ? Math.round((correct / answered) * 100) : 0,
+    pendingMistakesCount: mistakeStats.summary.pendingCount,
     recentAttempts
   });
 }
