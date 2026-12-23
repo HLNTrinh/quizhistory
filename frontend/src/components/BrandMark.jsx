@@ -1,5 +1,11 @@
-import { BookOpen } from "lucide-react";
-
 export default function BrandMark({ small = false }) {
-  return <span className={`brand-mark ${small ? "brand-mark-small" : ""}`}><BookOpen size={small ? 25 : 36} strokeWidth={1.8} /></span>;
+  return (
+    <span className={`brand-mark ${small ? "brand-mark-small" : ""}`}>
+      <img
+        className="brand-mark-img"
+        src="/assets/images/logo-emblem.png"
+        alt="Logo Sử Ký"
+      />
+    </span>
+  );
 }

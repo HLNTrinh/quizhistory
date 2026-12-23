@@ -2,6 +2,8 @@ import Attempt from "../Models/Attempt.js";
 import Package from "../Models/Package.js";
 import Question from "../Models/Question.js";
 import QuestionSet from "../Models/QuestionSet.js";
+import StudyMaterial from "../Models/StudyMaterial.js";
+import { syncUserStats } from "../Services/syncUserStats.js";
 
 const DEFAULT_CATEGORY = "Lịch sử Việt Nam";
 
@@ -27,7 +29,7 @@ async function getCompletedSetIds(userId, questionSets) {
 export async function listPackages(request, response) {
   const packages = await Package.find({ status: "active" })
     .populate("categoryId", "name")
-    .sort({ createdAt: -1, _id: 1 })
+    .sort({ order: 1, createdAt: 1, _id: 1 })
     .lean();
   const packageIds = packages.map(({ _id }) => _id);
   const questionSets = await QuestionSet.find({ packageId: { $in: packageIds }, status: "active" })
@@ -71,9 +73,12 @@ export async function getPackageDetails(request, response) {
   const questionSets = await QuestionSet.find({ packageId: learningPackage._id, status: "active" })
     .sort({ order: 1, _id: 1 })
     .lean();
-  const [questionCounts, completedSetIds] = await Promise.all([
+  const [questionCounts, completedSetIds, studyMaterial] = await Promise.all([
     getQuestionCounts(questionSets),
-    getCompletedSetIds(request.user?.sub, questionSets)
+    getCompletedSetIds(request.user?.sub, questionSets),
+    StudyMaterial.findOne({ packageId: learningPackage._id, status: "active" })
+      .select("_id slug title period summary readMinutes timeline examTips")
+      .lean()
   ]);
   const nextSetIndex = questionSets.findIndex((questionSet) => !completedSetIds.has(questionSet._id.toString()));
   const sets = questionSets.map((questionSet, index) => ({
@@ -86,6 +91,7 @@ export async function getPackageDetails(request, response) {
   response.json({
     ...learningPackage,
     category: learningPackage.categoryId?.name || DEFAULT_CATEGORY,
+    studyMaterial: studyMaterial || null,
     questionSets: sets,
     questionSetCount: sets.length,
     questionCount: sets.reduce((total, questionSet) => total + questionSet.questionCount, 0)
@@ -172,9 +178,12 @@ export async function submitQuestionSetAttempt(request, response) {
     return response.status(400).json({ message: "Bài làm chưa có đủ câu trả lời hợp lệ." });
   }
 
+  const allowUnanswered = request.body.timedOut === true;
   for (const question of questions) {
     const chosenIndex = submitted.get(String(question._id));
-    if (!Number.isInteger(chosenIndex) || chosenIndex < 0 || chosenIndex >= question.options.length) {
+    const isValidChoice = Number.isInteger(chosenIndex) && chosenIndex >= 0 && chosenIndex < question.options.length;
+    const isUnansweredTimeout = allowUnanswered && chosenIndex === -1;
+    if (!isValidChoice && !isUnansweredTimeout) {
       return response.status(400).json({ message: "Đáp án gửi lên không hợp lệ." });
     }
   }
@@ -197,6 +206,8 @@ export async function submitQuestionSetAttempt(request, response) {
     completedAt: new Date()
   });
 
+  await syncUserStats(request.user.sub);
+
   response.status(201).json({
     attemptId: attempt._id,
     score: attempt.score,
@@ -204,6 +215,8 @@ export async function submitQuestionSetAttempt(request, response) {
     wrongAnswers: attempt.wrongAnswers,
     totalQuestions: attempt.totalQuestions,
     accuracy: attempt.accuracy,
+    timeSpent: attempt.timeSpent,
+    timedOut: allowUnanswered,
     completedAt: attempt.completedAt,
     review: questions.map((question) => ({
       prompt: question.prompt || question.content,

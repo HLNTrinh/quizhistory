@@ -5,19 +5,15 @@ import {
   Sparkles, Swords, Trophy, X
 } from "lucide-react";
 import BrandMark from "../../components/BrandMark.jsx";
+import UserAvatar from "../../components/UserAvatar.jsx";
 import { api } from "../../lib/api.js";
+import { getPackageCoverImage } from "../../lib/packageImages.js";
 import QuestionPage from "../questions/QuestionPage.jsx";
 import "./StudyHomePage.css";
 import "./PackagesPage.css";
 
 const pageSize = 6;
 const artworkIcons = [Landmark, Swords, Shield, Flag, Medal, Compass];
-const packageCoverImages = {
-  "Buổi đầu dựng nước": "/assets/images/iv.png",
-  "Giành lại độc lập": "/assets/images/daiviet.jpg",
-  "Đại Việt thời Lý - Trần": "/assets/images/lytran.jpg",
-  "Việt Nam hiện đại": "/assets/images/vnhd.jpg"
-};
 
 function normalize(value) {
   return value.toLocaleLowerCase("vi-VN").replace(/đ/g, "d").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -41,7 +37,6 @@ export default function PackagesPage({ user, onLogout, onNavigate, packageId }) 
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
   const [busy, setBusy] = useState(false);
-  const initial = user.name.trim().split(/\s+/).at(-1)?.[0]?.toLocaleUpperCase("vi-VN") || "S";
 
   async function loadPackages() {
     const result = await api("/packages");
@@ -160,18 +155,21 @@ export default function PackagesPage({ user, onLogout, onNavigate, packageId }) 
     <header className="study-topbar">
       <a className="study-brand" href="/app" onClick={(event) => { event.preventDefault(); onNavigate("/app"); }} aria-label="Sử Ký, trang chủ"><BrandMark small /><span>Sử Ký<small>ÔN TẬP LỊCH SỬ VIỆT NAM</small></span></a>
       <nav className="study-nav" aria-label="Điều hướng trang">
-        <a href="/app" onClick={(event) => { event.preventDefault(); onNavigate("/app"); }}>Trang chủ</a>
+        <a href="/app" onClick={(event) => { event.preventDefault(); onNavigate("/app"); }}>Hành trình</a>
         <a className="packages-nav-active" href="/packages" onClick={(event) => { event.preventDefault(); onNavigate("/packages"); }}>Khám phá</a>
+        <a href="/materials" onClick={(event) => { event.preventDefault(); onNavigate("/materials"); }}>Tài liệu</a>
+        <a href="/game" onClick={(event) => { event.preventDefault(); onNavigate("/game"); }}>Trò chơi</a>
+        <a href="/leaderboard" onClick={(event) => { event.preventDefault(); onNavigate("/leaderboard"); }}>Bảng xếp hạng</a>
         <a href="/profile" onClick={(event) => { event.preventDefault(); onNavigate("/profile"); }}>Hồ sơ</a>
       </nav>
       <div className="study-user">
-        <div className="study-profile"><span className="study-avatar">{initial}</span><span className="study-profile-copy"><strong>{user.name}</strong><small>Hồ sơ học tập</small></span></div>
+        <div className="study-profile"><UserAvatar name={user.name} avatar={user.avatar} className="study-avatar" /><span className="study-profile-copy"><strong>{user.name}</strong><small>Hồ sơ học tập</small></span></div>
         <button onClick={onLogout}><LogOut size={14} /><span>Đăng xuất</span></button>
       </div>
     </header>
 
     {error && <div className="study-error" role="alert">{error}<button onClick={() => setError("")}>Đóng</button></div>}
-    {quiz ? <QuestionPage key={quiz.questionSet._id} quiz={quiz} user={user} onBack={() => setQuiz(null)} onAttemptComplete={finishQuestionSet} /> : detailView ? <div className="packages-page package-detail-page" id="package-detail">
+    {quiz ? <QuestionPage key={quiz.questionSet._id} quiz={quiz} user={user} onBack={() => setQuiz(null)} onAttemptComplete={finishQuestionSet} onOpenMistakeReview={() => onNavigate("/materials/mistakes")} /> : detailView ? <div className="packages-page package-detail-page" id="package-detail">
       {detailLoading ? <div className="packages-loading">Đang tải nội dung gói câu hỏi...</div> : selectedPackage ? <>
         <div className="journey-breadcrumb"><button onClick={() => onNavigate("/packages")}><ArrowLeft size={13} /> Chi tiết gói</button><span>/</span><a href="/packages" onClick={(event) => { event.preventDefault(); onNavigate("/packages"); }}>Khám phá</a><span>/</span><strong>{selectedPackage.name}</strong><span>/</span><b>Bản đồ hành trình</b></div>
         <section className="journey-overview">
@@ -179,6 +177,15 @@ export default function PackagesPage({ user, onLogout, onNavigate, packageId }) 
             <span className="journey-package-tag"><Compass size={12} /> {selectedPackage.category} · {selectedPackage.questionSetCount} BỘ THỬ THÁCH</span>
             <h1>Bản đồ hành trình: {selectedPackage.name}</h1>
             <p>{selectedPackage.description || "Vượt qua từng chặng thử thách để khám phá những dấu mốc lịch sử."}</p>
+            {selectedPackage.studyMaterial && (
+              <button
+                type="button"
+                className="journey-overview-material-btn"
+                onClick={() => onNavigate(`/materials/${encodeURIComponent(selectedPackage.studyMaterial.slug)}`)}
+              >
+                <BookOpen size={13} /> Đọc tài liệu ôn tập (~{selectedPackage.studyMaterial.readMinutes} phút) <ArrowRight size={13} />
+              </button>
+            )}
           </div>
           <div className="journey-overview-progress">
             <div><span>Tiến độ hành trình</span><strong>{completedSets} / {selectedPackage.questionSetCount} ({completionPercent}%)</strong></div>
@@ -224,7 +231,35 @@ export default function PackagesPage({ user, onLogout, onNavigate, packageId }) 
               <div className="journey-side-heading"><h2><Medal size={14} /> Dấu mốc của em</h2><span>{completedSets} đã đạt</span></div>
               {selectedPackage.questionSets.filter((questionSet) => questionSet.completed).length ? <ul className="journey-achievement-list">{selectedPackage.questionSets.filter((questionSet) => questionSet.completed).map((questionSet, index) => <li key={questionSet._id}><span><Check size={12} /></span><div><strong>{questionSet.name}</strong><small>Đã hoàn thành · Chặng {index + 1}</small></div></li>)}</ul> : <p>Hoàn thành chặng đầu tiên để mở khóa dấu mốc học tập.</p>}
             </section>
-            {selectedPackage.description && <section className="journey-side-panel journey-reference-panel"><div className="journey-side-heading"><h2><BookOpen size={14} /> Tư liệu hành trình</h2></div><span>{selectedPackage.category}</span><p>{selectedPackage.description}</p></section>}
+            {(selectedPackage.studyMaterial || selectedPackage.description) && (
+              <section className="journey-side-panel journey-reference-panel">
+                <div className="journey-side-heading">
+                  <h2><BookOpen size={14} /> Tư liệu ôn tập</h2>
+                  {selectedPackage.studyMaterial && <span>~{selectedPackage.studyMaterial.readMinutes} phút</span>}
+                </div>
+                <span>{selectedPackage.category}</span>
+                <p>{selectedPackage.studyMaterial?.summary || selectedPackage.description}</p>
+                {selectedPackage.studyMaterial?.timeline?.length > 0 && (
+                  <ul className="journey-material-milestones">
+                    {selectedPackage.studyMaterial.timeline.slice(0, 3).map((milestone, idx) => (
+                      <li key={`${milestone.year}-${idx}`}>
+                        <b>{milestone.year}</b>
+                        <span>{milestone.title}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {selectedPackage.studyMaterial && (
+                  <button
+                    type="button"
+                    className="journey-material-btn"
+                    onClick={() => onNavigate(`/materials/${encodeURIComponent(selectedPackage.studyMaterial.slug)}`)}
+                  >
+                    <BookOpen size={13} /> Đọc tài liệu ôn tập trước khi làm bài <ArrowRight size={13} />
+                  </button>
+                )}
+              </section>
+            )}
             {packages.filter((item) => item._id !== selectedPackage._id).length > 0 && <section className="journey-side-panel">
               <div className="journey-side-heading"><h2><Flag size={14} /> Khám phá thêm</h2><button onClick={() => onNavigate("/packages")}>Tất cả</button></div>
               <ul className="journey-other-packages">{packages.filter((item) => item._id !== selectedPackage._id).slice(0, 3).map((item) => <li key={item._id}><button onClick={() => onNavigate(`/packages/${encodeURIComponent(item._id)}`)}><span>{item.category}</span><strong>{item.name}</strong><ArrowRight size={12} /></button></li>)}</ul>
@@ -265,7 +300,7 @@ export default function PackagesPage({ user, onLogout, onNavigate, packageId }) 
 
         {loading ? <div className="packages-loading">Đang tải danh sách gói câu hỏi...</div> : error && packages.length === 0 ? <div className="packages-empty"><span className="packages-empty-icon"><Search size={21} /></span><strong>Chưa thể tải danh sách gói câu hỏi</strong><span>{error}</span><button onClick={refreshPackages}>Thử tải lại</button></div> : visiblePackages.length ? <div className="package-grid">{visiblePackages.map((item, index) => {
           const Artwork = artworkIcons[((currentPage - 1) * pageSize + index) % artworkIcons.length];
-          const coverImage = item.image || packageCoverImages[item.name];
+          const coverImage = getPackageCoverImage(item);
           return <article className="package-card" key={item._id}>
             <div className={`package-art package-art-${((currentPage - 1) * pageSize + index) % 6}${coverImage ? " package-art-has-image" : ""}`}>
               <span className="package-art-badge"><Sparkles size={11} /> GÓI ÔN TẬP</span>

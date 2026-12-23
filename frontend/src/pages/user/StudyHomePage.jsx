@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  ArrowRight, Award, BookOpen, Check, CheckCircle2, Clock3, Compass, Flame,
-  LogOut, Map, Medal, Play, Sparkles, Target, Trophy
+  ArrowRight, Award, BookOpen, Check, CheckCircle2, Clock3, Compass, FileText, Flame,
+  Gamepad2, Layers, LogOut, Map, Medal, Play, RotateCcw, Sparkles, Target, Trophy
 } from "lucide-react";
 import BrandMark from "../../components/BrandMark.jsx";
+import UserAvatar from "../../components/UserAvatar.jsx";
 import { api } from "../../lib/api.js";
+import { getPackageCoverImage } from "../../lib/packageImages.js";
 import "./StudyHomePage.css";
 
 const packageFilters = [
@@ -35,18 +37,19 @@ function formatDate(value) {
 export default function StudyHomePage({ user, onLogout, onNavigate }) {
   const [dashboard, setDashboard] = useState(null);
   const [packages, setPackages] = useState([]);
+  const [materials, setMaterials] = useState([]);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("all");
 
-  const userInitial = user.name.trim().split(/\s+/).at(-1)?.[0]?.toLocaleUpperCase("vi-VN") || "S";
-
   async function refresh() {
-    const [nextDashboard, nextPackages] = await Promise.all([
+    const [nextDashboard, nextPackages, nextMaterials] = await Promise.all([
       api("/dashboard"),
-      api("/packages")
+      api("/packages"),
+      api("/materials")
     ]);
     setDashboard(nextDashboard);
     setPackages(nextPackages);
+    setMaterials(nextMaterials);
   }
 
   useEffect(() => {
@@ -81,11 +84,13 @@ export default function StudyHomePage({ user, onLogout, onNavigate }) {
       <nav className="study-nav" aria-label="Điều hướng trang">
         <a className="study-nav-active" href="/app" onClick={(event) => { event.preventDefault(); onNavigate("/app"); }}><Map size={13} /> Hành trình</a>
         <a href="/packages" onClick={(event) => { event.preventDefault(); onNavigate("/packages"); }}><Compass size={13} /> Khám phá</a>
+        <a href="/materials" onClick={(event) => { event.preventDefault(); onNavigate("/materials"); }}><FileText size={13} /> Tài liệu</a>
+        <a href="/game" onClick={(event) => { event.preventDefault(); onNavigate("/game"); }}><Gamepad2 size={13} /> Trò chơi</a>
         <a href="/leaderboard" onClick={(event) => { event.preventDefault(); onNavigate("/leaderboard"); }}><Medal size={13} /> Bảng xếp hạng</a>
         <a href="/profile" onClick={(event) => { event.preventDefault(); onNavigate("/profile"); }}>Hồ sơ</a>
       </nav>
       <div className="study-user">
-        <div className="study-profile"><span className="study-avatar">{userInitial}</span><span className="study-profile-copy"><strong>{user.name}</strong><small>Hồ sơ học tập</small></span></div>
+        <div className="study-profile"><UserAvatar name={user.name} avatar={user.avatar} className="study-avatar" /><span className="study-profile-copy"><strong>{user.name}</strong><small>Hồ sơ học tập</small></span></div>
         <button onClick={onLogout}><LogOut size={14} /><span>Đăng xuất</span></button>
       </div>
     </header>
@@ -160,22 +165,31 @@ export default function StudyHomePage({ user, onLogout, onNavigate }) {
           {visiblePackages.map((learningPackage, index) => {
             const { completed, inProgress, completedSets: done, totalSets: total, percent } = learningPackage.progress;
             const status = completed ? "completed" : inProgress ? "in-progress" : "not-started";
+            const coverImage = getPackageCoverImage(learningPackage);
             return <article className={`dashboard-package-card ${status}`} key={learningPackage._id}>
-              <div className="package-card-top">
-                <span className={`package-status status-${status}`}>{completed ? <><CheckCircle2 size={10} /> HOÀN THÀNH</> : inProgress ? <><Sparkles size={10} /> ĐANG HỌC</> : <><Clock3 size={10} /> CHƯA BẮT ĐẦU</>}</span>
-                <span className="package-card-count">{done}/{total} bộ</span>
+              <div className="package-card-cover">
+                {coverImage ? (
+                  <img className="package-card-cover-img" src={coverImage} alt={learningPackage.name} loading="lazy" />
+                ) : (
+                  <span className={`package-card-icon package-icon-${index % 4}`}>{index % 2 ? <Award size={17} /> : <Compass size={17} />}</span>
+                )}
+                <div className="package-card-top">
+                  <span className={`package-status status-${status}`}>{completed ? <><CheckCircle2 size={10} /> HOÀN THÀNH</> : inProgress ? <><Sparkles size={10} /> ĐANG HỌC</> : <><Clock3 size={10} /> CHƯA BẮT ĐẦU</>}</span>
+                  <span className="package-card-count">{done}/{total} bộ</span>
+                </div>
               </div>
-              <span className={`package-card-icon package-icon-${index % 4}`}>{index % 2 ? <Award size={17} /> : <Compass size={17} />}</span>
-              <span className="package-category">{learningPackage.category || "Lịch sử Việt Nam"}</span>
-              <h3>{learningPackage.name}</h3>
-              <p>{learningPackage.description || "Khám phá những dấu mốc đáng nhớ và thử thách kiến thức lịch sử của bạn."}</p>
-              <div className="package-card-progress">
-                <span><small>{completed ? "Kết quả" : "Tiến độ"}</small><strong>{percent}%</strong></span>
-                <i><b style={{ width: `${percent}%` }} /></i>
+              <div className="package-card-body">
+                <span className="package-category">{learningPackage.category || "Lịch sử Việt Nam"}</span>
+                <h3>{learningPackage.name}</h3>
+                <p>{learningPackage.description || "Khám phá những dấu mốc đáng nhớ và thử thách kiến thức lịch sử của bạn."}</p>
+                <div className="package-card-progress">
+                  <span><small>{completed ? "Kết quả" : "Tiến độ"}</small><strong>{percent}%</strong></span>
+                  <i><b style={{ width: `${percent}%` }} /></i>
+                </div>
+                <button className={`package-card-action action-${status}`} onClick={() => openPackage(learningPackage)}>
+                  {completed ? <><Check size={12} /> Ôn tập lại</> : inProgress ? <><Play size={12} /> Học tiếp</> : <><ArrowRight size={12} /> Bắt đầu học</>}
+                </button>
               </div>
-              <button className={`package-card-action action-${status}`} onClick={() => openPackage(learningPackage)}>
-                {completed ? <><Check size={12} /> Ôn tập lại</> : inProgress ? <><Play size={12} /> Học tiếp</> : <><ArrowRight size={12} /> Bắt đầu học</>}
-              </button>
             </article>;
           })}
         </div> : <div className="dashboard-empty"><BookOpen size={20} /><strong>Chưa có gói nào trong mục này</strong><span>Hãy khám phá các gói câu hỏi để bắt đầu hành trình.</span><button onClick={() => onNavigate("/packages")}>Khám phá gói học <ArrowRight size={12} /></button></div>}
@@ -205,13 +219,120 @@ export default function StudyHomePage({ user, onLogout, onNavigate }) {
         </article>
       </section>
 
+      <section className="dashboard-tools">
+        <div className="dashboard-section-heading">
+          <div><h2>Công cụ ôn tập thông minh</h2><p>Luyện lại câu từng làm sai và ghi nhớ nhanh mốc năm, nhân vật lịch sử.</p></div>
+        </div>
+        <div className="tools-grid">
+          <article className="tool-card tool-card-mistakes">
+            <div className="tool-card-cover">
+              <img className="tool-card-cover-img" src="/assets/images/tools/tool-mistakes.jpg" alt="Ôn lại câu làm sai" loading="lazy" />
+              <div className="tool-card-overlay">
+                <span className="tool-icon"><RotateCcw size={16} /></span>
+                <span className="tool-badge">{dashboard.pendingMistakesCount || 0} câu cần ôn</span>
+              </div>
+            </div>
+            <div className="tool-card-body">
+              <div className="tool-copy">
+                <h3>Ôn lại câu làm sai</h3>
+                <p>Tự động gom các câu hỏi bạn từng trả lời nhầm để luyện lại đến khi nắm vững.</p>
+              </div>
+              <button type="button" onClick={() => onNavigate("/materials/mistakes")}>
+                Luyện lại ngay <ArrowRight size={13} />
+              </button>
+            </div>
+          </article>
+          <article className="tool-card tool-card-flashcards">
+            <div className="tool-card-cover">
+              <img className="tool-card-cover-img" src="/assets/images/tools/tool-flashcards.jpg" alt="Thẻ ghi nhớ Flashcards" loading="lazy" />
+              <div className="tool-card-overlay">
+                <span className="tool-icon"><Layers size={16} /></span>
+                <span className="tool-badge">Mốc năm & Nhân vật</span>
+              </div>
+            </div>
+            <div className="tool-card-body">
+              <div className="tool-copy">
+                <h3>Thẻ ghi nhớ Flashcards</h3>
+                <p>Lật thẻ 3D ôn tập sự kiện trọng tâm và nhân vật lịch sử theo từng thời kỳ.</p>
+              </div>
+              <button type="button" onClick={() => onNavigate("/materials/flashcards")}>
+                Mở Flashcards <ArrowRight size={13} />
+              </button>
+            </div>
+          </article>
+          <article className="tool-card tool-card-game">
+            <div className="tool-card-cover">
+              <img className="tool-card-cover-img" src="/assets/images/tools/tool-game.jpg" alt="Trò chơi Sử học" loading="lazy" />
+              <div className="tool-card-overlay">
+                <span className="tool-icon"><Gamepad2 size={16} /></span>
+                <span className="tool-badge">3 chế độ chơi</span>
+              </div>
+            </div>
+            <div className="tool-card-body">
+              <div className="tool-copy">
+                <h3>Trò chơi Sử học</h3>
+                <p>Thử thách phản xạ Tốc độ 60s, lật thẻ Ghép đôi và xếp Dòng chảy thời gian.</p>
+              </div>
+              <button type="button" onClick={() => onNavigate("/game")}>
+                Vào đấu trường <ArrowRight size={13} />
+              </button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      {materials.length > 0 && <section className="dashboard-materials">
+        <div className="dashboard-section-heading">
+          <div><h2>Tài liệu ôn tập nhanh</h2><p>Nắm vững các dấu mốc lịch sử và nhân vật trọng tâm trước khi vào làm bài.</p></div>
+          <button className="discover-all" onClick={() => onNavigate("/materials")}>Xem tất cả tài liệu <ArrowRight size={12} /></button>
+        </div>
+        <div className="materials-quick-grid">
+          {materials.slice(0, 4).map((item) => {
+            const coverImage = item.coverImage || getPackageCoverImage({ name: item.title });
+            return (
+              <article className="materials-quick-card" key={item._id}>
+                <div className="materials-quick-cover">
+                  {coverImage && <img className="materials-quick-cover-img" src={coverImage} alt={item.title} loading="lazy" />}
+                  <div className="materials-quick-top">
+                    <span className="materials-quick-period">{item.period}</span>
+                    <span className="materials-quick-time"><Clock3 size={11} /> {item.readMinutes} phút</span>
+                  </div>
+                </div>
+                <div className="materials-quick-body">
+                  <h3>{item.title}</h3>
+                  <p>{item.summary}</p>
+                  <div className="materials-quick-foot">
+                    <span>{item.timelineCount || item.timeline?.length || 0} mốc · {item.keyFigureCount || item.keyFigures?.length || 0} nhân vật</span>
+                    <button type="button" onClick={() => onNavigate(`/materials/${encodeURIComponent(item.slug)}`)}>Đọc ngay <ArrowRight size={12} /></button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </section>}
+
       <section className="dashboard-discover">
         <div className="dashboard-section-heading"><div><h2>Gợi ý khám phá tiếp theo</h2><p>Những gói học phù hợp để tiếp tục hành trình lịch sử của bạn.</p></div><button className="discover-all" onClick={() => onNavigate("/packages")}>Xem tất cả gói <ArrowRight size={12} /></button></div>
-        {packageSummaries.length ? <div className="discover-grid">{packageSummaries.filter((item) => !item.progress.completed).slice(0, 3).map((item, index) => <article className="discover-card" key={item._id}>
-          <span className={`discover-icon discover-icon-${index}`}><Compass size={17} /></span><span className="discover-meta">{item.progress.totalSets} bộ đề <i>·</i> {item.questionCount} câu hỏi</span>
-          <h3>{item.name}</h3><p>{item.description || "Bắt đầu khám phá những dấu mốc quan trọng trong lịch sử Việt Nam."}</p>
-          <button onClick={() => openPackage(item)}>Mở lộ trình <ArrowRight size={12} /></button>
-        </article>)}</div> : <div className="dashboard-empty"><Trophy size={19} /><strong>Bạn đã hoàn thành tất cả các gói hiện có!</strong><span>Quay lại sau để khám phá những hành trình mới.</span></div>}
+        {packageSummaries.length ? <div className="discover-grid">{packageSummaries.filter((item) => !item.progress.completed).slice(0, 3).map((item, index) => {
+          const coverImage = getPackageCoverImage(item);
+          return (
+            <article className="discover-card" key={item._id}>
+              <div className="discover-card-cover">
+                {coverImage && <img className="discover-card-cover-img" src={coverImage} alt={item.name} loading="lazy" />}
+                <div className="discover-card-top">
+                  <span className={`discover-icon discover-icon-${index}`}><Compass size={16} /></span>
+                  <span className="discover-meta">{item.progress.totalSets} bộ đề <i>·</i> {item.questionCount} câu hỏi</span>
+                </div>
+              </div>
+              <div className="discover-card-body">
+                <h3>{item.name}</h3>
+                <p>{item.description || "Bắt đầu khám phá những dấu mốc quan trọng trong lịch sử Việt Nam."}</p>
+                <button onClick={() => openPackage(item)}>Mở lộ trình <ArrowRight size={12} /></button>
+              </div>
+            </article>
+          );
+        })}</div> : <div className="dashboard-empty"><Trophy size={19} /><strong>Bạn đã hoàn thành tất cả các gói hiện có!</strong><span>Quay lại sau để khám phá những hành trình mới.</span></div>}
       </section>
 
       <footer className="study-footer"><a className="footer-brand" href="/app" onClick={(event) => { event.preventDefault(); onNavigate("/app"); }}>Sử Ký</a><span>© 2026 Sử Ký · Nền tảng học lịch sử Việt Nam tương tác.</span><span>Học tập mỗi ngày, hiểu thêm lịch sử.</span></footer>

@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import BrandMark from "./components/BrandMark.jsx";
 import { api, adminApi, clearAdminToken, readAdminToken, readToken } from "./lib/api.js";
 import HomePage from "./pages/home/HomePage.jsx";
+import GamePage from "./pages/user/GamePage.jsx";
 import LeaderboardPage from "./pages/user/LeaderboardPage.jsx";
 import LoginPage from "./pages/user/LoginPage.jsx";
+import MaterialsPage from "./pages/user/MaterialsPage.jsx";
 import PackagesPage from "./pages/user/PackagesPage.jsx";
 import ProfilePage from "./pages/user/ProfilePage.jsx";
 import StudyHomePage from "./pages/user/StudyHomePage.jsx";
@@ -24,8 +26,11 @@ export default function App() {
   }, []);
 
   function navigate(path) {
-    if (window.location.pathname !== path) window.history.pushState({}, "", path);
-    setPathname(path);
+    const targetUrl = path || "/";
+    if (`${window.location.pathname}${window.location.search}` !== targetUrl) {
+      window.history.pushState({}, "", targetUrl);
+    }
+    setPathname(window.location.pathname);
     window.scrollTo(0, 0);
   }
 
@@ -91,6 +96,30 @@ export default function App() {
     const packageId = pathname.startsWith("/packages/") ? pathname.slice("/packages/".length) : null;
     return <PackagesPage user={user} onLogout={logout} onNavigate={navigate} packageId={packageId} />;
   }
+  if (user && (pathname === "/materials" || pathname.startsWith("/materials/") || pathname === "/review" || pathname.startsWith("/review/"))) {
+    const params = new URLSearchParams(window.location.search);
+    const initialMaterialSlug = params.get("material") || "";
+    let initialTab = "library";
+    let materialSlug = null;
+
+    if (pathname === "/materials/mistakes" || pathname === "/review" || pathname === "/review/mistakes") {
+      initialTab = "mistakes";
+    } else if (pathname === "/materials/flashcards" || pathname === "/review/flashcards") {
+      initialTab = "flashcards";
+    } else if (pathname.startsWith("/materials/")) {
+      const rawSlug = pathname.slice("/materials/".length);
+      materialSlug = rawSlug ? decodeURIComponent(rawSlug) : null;
+    }
+
+    return <MaterialsPage
+      user={user}
+      onLogout={logout}
+      onNavigate={navigate}
+      materialSlug={materialSlug}
+      initialTab={initialTab}
+      initialMaterialSlug={initialMaterialSlug}
+    />;
+  }
   if (user && pathname === "/profile") {
     function updateUser(currentUser, token) {
       setUser(currentUser);
@@ -102,16 +131,26 @@ export default function App() {
   if (user && pathname === "/leaderboard") {
     return <LeaderboardPage user={user} onLogout={logout} onNavigate={navigate} />;
   }
+  if (user && pathname === "/game") {
+    return <GamePage user={user} onLogout={logout} onNavigate={navigate} />;
+  }
   if (user && pathname !== "/") return <StudyHomePage user={user} onLogout={logout} onNavigate={navigate} />;
-  if (pathname === "/login" || pathname === "/register" || pathname === "/app") {
+  if (pathname === "/login" || pathname === "/register" || pathname === "/app" || pathname === "/game" || pathname === "/materials" || pathname.startsWith("/materials/") || pathname === "/review" || pathname.startsWith("/review/")) {
     return <LoginPage
       initialMode={pathname === "/register" ? "register" : "login"}
-      onLogin={(currentUser) => { setUser(currentUser); navigate("/app"); }}
+      onLogin={(currentUser) => {
+        setUser(currentUser);
+        const returnTo = (pathname === "/game" || pathname.startsWith("/materials") || pathname.startsWith("/review"))
+          ? `${pathname}${window.location.search}`
+          : "/app";
+        navigate(returnTo);
+      }}
     />;
   }
   return <HomePage
     onLogin={() => navigate("/login")}
     onSignup={() => navigate("/register")}
     onStartFree={() => navigate(user ? "/app" : "/login")}
+    onNavigate={navigate}
   />;
 }

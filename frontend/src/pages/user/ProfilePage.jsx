@@ -1,12 +1,78 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  Award, BookOpen, Check, CheckCircle2, Clock3, Eye, EyeOff, Flag,
-  History, KeyRound, LogOut, Medal, Pencil, ShieldCheck, Sparkles, Trophy, UserRound
+  Award, BookOpen, Camera, Check, CheckCircle2, Clock3, Eye, EyeOff, Flag,
+  History, KeyRound, LogOut, Medal, Pencil, ShieldCheck, Sparkles, Trash2, Trophy, Upload, UserRound
 } from "lucide-react";
 import BrandMark from "../../components/BrandMark.jsx";
+import UserAvatar from "../../components/UserAvatar.jsx";
 import { api } from "../../lib/api.js";
 import "./StudyHomePage.css";
 import "./ProfilePage.css";
+
+const ALLOWED_AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+const MAX_ORIGINAL_AVATAR_BYTES = 5 * 1024 * 1024;
+const MAX_AVATAR_DATA_LENGTH = 340000;
+
+const PRESET_AVATARS = [
+  { id: "daiviet", label: "Đại Việt", url: "/assets/images/daiviet.jpg" },
+  { id: "lytran", label: "Lý – Trần", url: "/assets/images/lytran.jpg" },
+  { id: "vnhd", label: "Hiện đại", url: "/assets/images/vnhd.jpg" },
+  { id: "su1", label: "Sử Ký 1", url: "/assets/images/su1.jpg" },
+  { id: "su2", label: "Sử Ký 2", url: "/assets/images/su2.jpg" },
+  { id: "vanlang", label: "Văn Lang", url: "/assets/images/van-lang-map.png" }
+];
+
+function resizeAvatarFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !ALLOWED_AVATAR_TYPES.includes(file.type)) {
+      reject(new Error("Chỉ hỗ trợ ảnh PNG, JPG, WebP hoặc GIF."));
+      return;
+    }
+    if (file.size > MAX_ORIGINAL_AVATAR_BYTES) {
+      reject(new Error("Ảnh gốc quá lớn (tối đa 5MB)."));
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Không thể đọc tệp ảnh đã chọn."));
+    reader.onload = () => {
+      const image = new Image();
+      image.onerror = () => reject(new Error("Tệp ảnh không hợp lệ hoặc bị hỏng."));
+      image.onload = () => {
+        const side = Math.min(image.naturalWidth, image.naturalHeight);
+        if (!side) {
+          reject(new Error("Không thể xác định kích thước ảnh."));
+          return;
+        }
+        const sourceX = Math.floor((image.naturalWidth - side) / 2);
+        const sourceY = Math.floor((image.naturalHeight - side) / 2);
+        const canvas = document.createElement("canvas");
+        canvas.width = 256;
+        canvas.height = 256;
+        const context = canvas.getContext("2d");
+        if (!context) {
+          reject(new Error("Trình duyệt không hỗ trợ xử lý ảnh."));
+          return;
+        }
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, 256, 256);
+        context.drawImage(image, sourceX, sourceY, side, side, 0, 0, 256, 256);
+
+        let dataUrl = canvas.toDataURL("image/jpeg", 0.86);
+        if (dataUrl.length > MAX_AVATAR_DATA_LENGTH) {
+          dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+        }
+        if (dataUrl.length > MAX_AVATAR_DATA_LENGTH) {
+          reject(new Error("Ảnh sau khi nén vẫn vượt quá giới hạn cho phép."));
+          return;
+        }
+        resolve(dataUrl);
+      };
+      image.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 function formatDate(value, options = { day: "numeric", month: "long", year: "numeric" }) {
   if (!value) return "—";
@@ -22,6 +88,8 @@ export default function ProfilePage({ user, onUpdateUser, onLogout, onNavigate }
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState("");
   const [name, setName] = useState(user.name);
+  const [avatar, setAvatar] = useState(user.avatar || "");
+  const [avatarProcessing, setAvatarProcessing] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMessage, setProfileMessage] = useState("");
   const [profileError, setProfileError] = useState("");
@@ -33,31 +101,51 @@ export default function ProfilePage({ user, onUpdateUser, onLogout, onNavigate }
   const [passwordMessage, setPasswordMessage] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [showAllAttempts, setShowAllAttempts] = useState(false);
+  const fileInputRef = useRef(null);
 
   useEffect(() => {
     api("/auth/profile")
       .then((result) => {
         setProfile(result);
         setName(result.user.name);
+        setAvatar(result.user.avatar || "");
       })
       .catch((loadError) => setPageError(loadError.message))
       .finally(() => setLoading(false));
   }, []);
 
+  async function handleAvatarFileChange(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setProfileError("");
+    setProfileMessage("");
+    setAvatarProcessing(true);
+    try {
+      const processedAvatar = await resizeAvatarFile(file);
+      setAvatar(processedAvatar);
+    } catch (uploadError) {
+      setProfileError(uploadError.message);
+    } finally {
+      setAvatarProcessing(false);
+    }
+  }
+
   async function saveProfile(event) {
-    event.preventDefault();
+    if (event) event.preventDefault();
     setProfileError("");
     setProfileMessage("");
     setSavingProfile(true);
     try {
       const result = await api("/auth/profile", {
         method: "PATCH",
-        body: JSON.stringify({ name })
+        body: JSON.stringify({ name: name.trim(), avatar })
       });
       setName(result.user.name);
+      setAvatar(result.user.avatar || "");
       onUpdateUser(result.user, result.token);
       setProfile((previous) => previous ? { ...previous, user: result.user } : previous);
-      setProfileMessage("Thông tin hồ sơ đã được cập nhật.");
+      setProfileMessage("Thông tin hồ sơ và ảnh đại diện đã được cập nhật.");
     } catch (saveError) {
       setProfileError(saveError.message);
     } finally {
@@ -91,17 +179,23 @@ export default function ProfilePage({ user, onUpdateUser, onLogout, onNavigate }
   }
 
   const visibleAttempts = showAllAttempts ? profile?.recentAttempts : profile?.recentAttempts.slice(0, 4);
+  const savedAvatar = profile?.user.avatar || "";
+  const hasAvatarChanged = Boolean(profile) && avatar !== savedAvatar;
+  const hasProfileChanges = Boolean(profile) && (name.trim() !== profile.user.name || hasAvatarChanged);
 
   return <main className="study-shell profile-shell">
     <header className="study-topbar">
       <a className="study-brand" href="/app" onClick={(event) => { event.preventDefault(); onNavigate("/app"); }} aria-label="Sử Ký, trang chủ"><BrandMark small /><span>Sử Ký<small>ÔN TẬP LỊCH SỬ VIỆT NAM</small></span></a>
       <nav className="study-nav" aria-label="Điều hướng trang">
-        <a href="/app" onClick={(event) => { event.preventDefault(); onNavigate("/app"); }}>Trang chủ</a>
+        <a href="/app" onClick={(event) => { event.preventDefault(); onNavigate("/app"); }}>Hành trình</a>
         <a href="/packages" onClick={(event) => { event.preventDefault(); onNavigate("/packages"); }}>Khám phá</a>
+        <a href="/materials" onClick={(event) => { event.preventDefault(); onNavigate("/materials"); }}>Tài liệu</a>
+        <a href="/game" onClick={(event) => { event.preventDefault(); onNavigate("/game"); }}>Trò chơi</a>
+        <a href="/leaderboard" onClick={(event) => { event.preventDefault(); onNavigate("/leaderboard"); }}>Bảng xếp hạng</a>
         <a className="profile-nav-active" href="/profile">Hồ sơ</a>
       </nav>
       <div className="study-user">
-        <div className="study-profile"><span className="study-avatar">{getInitials(profile?.user.name || user.name)}</span><span className="study-profile-copy"><strong>{profile?.user.name || user.name}</strong><small>Hồ sơ học tập</small></span></div>
+        <div className="study-profile"><UserAvatar name={profile?.user.name || user.name} avatar={profile?.user.avatar ?? user.avatar} className="study-avatar" /><span className="study-profile-copy"><strong>{profile?.user.name || user.name}</strong><small>Hồ sơ học tập</small></span></div>
         <button onClick={onLogout}><LogOut size={14} /><span>Đăng xuất</span></button>
       </div>
     </header>
@@ -112,9 +206,34 @@ export default function ProfilePage({ user, onUpdateUser, onLogout, onNavigate }
       <section className="profile-page-heading"><div><span className="study-overline">TÀI KHOẢN HỌC VIÊN</span><h1>Hồ sơ cá nhân</h1><p>Quản lý thông tin tài khoản và theo dõi hành trình học tập lịch sử của em.</p></div><span className="profile-secure-status"><i /> Hồ sơ được bảo mật</span></section>
 
       <section className="profile-identity-card">
-        <div className="profile-portrait">{getInitials(profile.user.name)}<span><ShieldCheck size={12} /></span></div>
+        <div className="profile-portrait">
+          <div className="profile-portrait-frame">
+            <UserAvatar name={profile.user.name} avatar={avatar} className="profile-portrait-avatar" />
+          </div>
+          <button
+            type="button"
+            className="portrait-edit-btn"
+            onClick={() => fileInputRef.current?.click()}
+            title="Đổi ảnh đại diện"
+            aria-label="Đổi ảnh đại diện"
+          >
+            <Camera size={12} />
+          </button>
+        </div>
         <div className="profile-identity-copy"><h2>{profile.user.name}</h2><span className="profile-role"><Sparkles size={11} /> Học viên Sử Ký</span><p><UserRound size={13} /> {profile.user.email}</p><p><Clock3 size={13} /> Tham gia từ {formatDate(profile.createdAt)}</p></div>
-        <a className="identity-action" href="#profile-settings"><Pencil size={13} /> Chỉnh sửa hồ sơ</a>
+        <div className="identity-actions">
+          {hasAvatarChanged && (
+            <button
+              type="button"
+              className="identity-action identity-save-avatar"
+              onClick={() => saveProfile()}
+              disabled={savingProfile || avatarProcessing}
+            >
+              <Check size={13} /> {savingProfile ? "Đang lưu..." : "Lưu ảnh đại diện"}
+            </button>
+          )}
+          <a className="identity-action" href="#profile-settings"><Pencil size={13} /> Chỉnh sửa hồ sơ</a>
+        </div>
       </section>
 
       <section className="profile-stat-grid" aria-label="Thống kê học tập">
@@ -144,8 +263,71 @@ export default function ProfilePage({ user, onUpdateUser, onLogout, onNavigate }
 
         <aside className="profile-side-column">
           <section className="profile-panel profile-edit-panel" id="profile-settings">
-            <div className="profile-panel-heading"><div><h2><span><UserRound size={15} /></span> Thông tin cá nhân</h2><p>Cập nhật tên hiển thị trên hồ sơ.</p></div><span className="privacy-pill"><ShieldCheck size={11} /> Bảo mật</span></div>
+            <div className="profile-panel-heading"><div><h2><span><UserRound size={15} /></span> Thông tin cá nhân</h2><p>Cập nhật ảnh đại diện và tên hiển thị trên hồ sơ.</p></div><span className="privacy-pill"><ShieldCheck size={11} /> Bảo mật</span></div>
             <form className="profile-form" onSubmit={saveProfile}>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                className="avatar-file-input"
+                onChange={handleAvatarFileChange}
+              />
+              <label>Ảnh đại diện <span>Tùy chọn</span></label>
+              <div className="avatar-editor-box">
+                <div className="avatar-editor-top">
+                  <UserAvatar
+                    name={name || profile.user.name}
+                    avatar={avatar}
+                    className="avatar-editor-preview"
+                  />
+                  <div className="avatar-editor-actions">
+                    <button
+                      type="button"
+                      className="avatar-upload-btn"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={avatarProcessing || savingProfile}
+                    >
+                      <Upload size={12} /> {avatarProcessing ? "Đang xử lý ảnh..." : "Tải ảnh lên"}
+                    </button>
+                    {avatar && (
+                      <button
+                        type="button"
+                        className="avatar-reset-btn"
+                        onClick={() => {
+                          setAvatar("");
+                          setProfileError("");
+                          setProfileMessage("");
+                        }}
+                        disabled={avatarProcessing || savingProfile}
+                      >
+                        <Trash2 size={12} /> Dùng chữ cái
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="avatar-preset-row">
+                  <span className="avatar-preset-label">Hoặc chọn ảnh lịch sử có sẵn</span>
+                  <div className="avatar-preset-grid">
+                    {PRESET_AVATARS.map((preset) => (
+                      <button
+                        type="button"
+                        key={preset.id}
+                        className={`avatar-preset-btn${avatar === preset.url ? " is-selected" : ""}`}
+                        onClick={() => {
+                          setAvatar(preset.url);
+                          setProfileError("");
+                          setProfileMessage("");
+                        }}
+                        title={preset.label}
+                        aria-label={`Chọn ảnh đại diện ${preset.label}`}
+                      >
+                        <img src={preset.url} alt={preset.label} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <small className="field-note">Hỗ trợ PNG, JPG, WebP (tối đa 5MB), tự động cắt vuông sắc nét.</small>
+              </div>
               <label htmlFor="profile-name">Họ và tên <span>Bắt buộc</span></label>
               <input id="profile-name" value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={80} required />
               <label htmlFor="profile-email">Địa chỉ Email</label>
@@ -155,7 +337,7 @@ export default function ProfilePage({ user, onUpdateUser, onLogout, onNavigate }
               <div className="profile-readonly-field">{profile.user.role === "admin" ? "Quản trị viên" : "Học viên"}</div>
               {profileError && <p className="form-feedback form-error" role="alert">{profileError}</p>}
               {profileMessage && <p className="form-feedback form-success" role="status">{profileMessage}</p>}
-              <button className="profile-save-button" type="submit" disabled={savingProfile || name.trim() === profile.user.name}>{savingProfile ? "Đang lưu..." : <><Check size={14} /> Lưu thay đổi</>}</button>
+              <button className="profile-save-button" type="submit" disabled={savingProfile || avatarProcessing || !hasProfileChanges}>{savingProfile ? "Đang lưu..." : <><Check size={14} /> Lưu thay đổi</>}</button>
             </form>
           </section>
 

@@ -72,15 +72,42 @@ export async function getProfile(request, response) {
   });
 }
 
+const MAX_AVATAR_LENGTH = 350000;
+const PRESET_AVATAR_PATTERN = /^\/assets\/images\/[a-zA-Z0-9._-]+\.(png|jpe?g|webp|gif)$/i;
+const DATA_IMAGE_AVATAR_PATTERN = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+
+function validateAvatar(avatar) {
+  if (typeof avatar !== "string") return null;
+  const trimmed = avatar.trim();
+  if (trimmed === "") return "";
+  if (PRESET_AVATAR_PATTERN.test(trimmed)) return trimmed;
+  if (trimmed.length <= MAX_AVATAR_LENGTH && DATA_IMAGE_AVATAR_PATTERN.test(trimmed)) return trimmed;
+  return null;
+}
+
 export async function updateProfile(request, response) {
-  const { name } = request.body;
-  if (typeof name !== "string" || name.trim().length < 2 || name.trim().length > 80) {
+  const { name, avatar } = request.body || {};
+  if (name === undefined && avatar === undefined) {
+    return response.status(400).json({ message: "Không có thông tin cần cập nhật." });
+  }
+  if (name !== undefined && (typeof name !== "string" || name.trim().length < 2 || name.trim().length > 80)) {
     return response.status(400).json({ message: "Họ tên phải có từ 2 đến 80 ký tự." });
+  }
+
+  let validatedAvatar;
+  if (avatar !== undefined) {
+    validatedAvatar = validateAvatar(avatar);
+    if (validatedAvatar === null) {
+      return response.status(400).json({
+        message: "Ảnh đại diện chưa hợp lệ hoặc vượt quá dung lượng cho phép (tối đa 250KB sau nén)."
+      });
+    }
   }
 
   const user = await User.findById(request.user.sub);
   if (!user) return response.status(404).json({ message: "Tài khoản không còn tồn tại." });
-  user.name = name.trim();
+  if (name !== undefined) user.name = name.trim();
+  if (validatedAvatar !== undefined) user.avatar = validatedAvatar;
   await user.save();
 
   response.json({ user: publicUser(user), token: createToken(user) });
