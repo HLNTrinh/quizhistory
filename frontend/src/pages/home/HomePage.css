@@ -73,7 +73,7 @@
 .lp-nav { position: sticky; z-index: 20; top: 0; border-bottom: 1px solid rgba(150, 119, 68, 0.12); background: rgba(255, 253, 247, 0.92); backdrop-filter: blur(14px); animation: lp-nav-enter .45s ease-out both; }
 .lp-nav .lp-wrap { display: flex; align-items: center; gap: 28px; min-height: 70px; }
 .lp-logo { display: inline-flex; align-items: center; gap: 10px; color: var(--lp-navy); font-size: 1.18rem; font-weight: 800; line-height: 1.1; }
-.lp-logo .brand-mark { width: 36px; height: 36px; border-radius: 12px; background: linear-gradient(135deg, #173d8a, #102a67); color: #fff; box-shadow: 0 10px 16px rgba(16,42,103,0.2); }
+.lp-logo .brand-mark { width: 42px; height: 42px; flex: 0 0 auto; padding: 3px; border: 1px solid rgba(16, 42, 103, 0.14); border-radius: 12px; background: #fff; box-shadow: 0 6px 16px rgba(16, 42, 103, 0.12); }
 .lp-logo .brand-mark svg { width: 19px; height: 19px; }
 .lp-logo small { display: block; margin-top: 3px; color: #9f6d18; font-size: 10px; font-weight: 700; letter-spacing: .1em; }
 .lp-links { display: flex; gap: 22px; color: #41506d; font-size: 0.8rem; font-weight: 600; }

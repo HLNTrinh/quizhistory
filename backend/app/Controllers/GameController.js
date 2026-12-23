@@ -8,6 +8,17 @@ import StudyMaterial from "../Models/StudyMaterial.js";
 const VALID_MODES = ["blitz", "match", "timeline"];
 const DEFAULT_PERIOD = "Lịch sử Việt Nam";
 
+const PLAYER_RANKS = [
+  { level: 1, minScore: 0, title: "Mầm Non Sử Việt", stickerId: "lac-bird" },
+  { level: 2, minScore: 600, title: "Đồng Ấu Đọc Sử", stickerId: "lotus-bun" },
+  { level: 3, minScore: 1500, title: "Tú Tài Tập Sự", stickerId: "drum-buddy" },
+  { level: 4, minScore: 3000, title: "Cử Nhân Tinh Thông", stickerId: "scroll-cat" },
+  { level: 5, minScore: 5000, title: "Tiến Sĩ Lịch Sử", stickerId: "hat-scholar" },
+  { level: 6, minScore: 8000, title: "Thám Hoa Bác Học", stickerId: "lantern-glow" },
+  { level: 7, minScore: 12000, title: "Bảng Nhãn Kiệt Xuất", stickerId: "dragon-baby" },
+  { level: 8, minScore: 18000, title: "Trạng Nguyên Sử Ký", stickerId: "trang-nguyen" }
+];
+
 function shuffle(items) {
   const copy = [...items];
   for (let i = copy.length - 1; i > 0; i -= 1) {
@@ -26,6 +37,125 @@ function parseHistoricalYear(yearLabel = "") {
   return /tcn/i.test(text) ? -num : num;
 }
 
+function computePlayerRank(totalScore) {
+  let current = PLAYER_RANKS[0];
+  let next = PLAYER_RANKS[1] || null;
+  for (let i = 0; i < PLAYER_RANKS.length; i += 1) {
+    if (totalScore >= PLAYER_RANKS[i].minScore) {
+      current = PLAYER_RANKS[i];
+      next = PLAYER_RANKS[i + 1] || null;
+    }
+  }
+  const isMax = !next;
+  const currentFloor = current.minScore;
+  const nextThreshold = next ? next.minScore : current.minScore;
+  const progressPercent = isMax
+    ? 100
+    : Math.max(0, Math.min(100, Math.round(((totalScore - currentFloor) / (nextThreshold - currentFloor)) * 100)));
+
+  return {
+    level: current.level,
+    title: current.title,
+    stickerId: current.stickerId,
+    totalScore,
+    currentFloor,
+    nextThreshold,
+    progressPercent,
+    isMax
+  };
+}
+
+async function computeUserProgression(userId) {
+  const docs = await GameScore.find({ userId })
+    .select("mode level score maxCombo correctCount totalCount")
+    .lean();
+
+  let totalScore = 0;
+  let maxSingleScore = 0;
+  let maxComboAny = 0;
+  let hasLevel3Clear = false;
+  let hasTimelineStar = false;
+  const playedModes = new Set();
+  const modeBest = { blitz: 0, match: 0, timeline: 0 };
+  const levelBests = {
+    blitz: { 1: 0, 2: 0, 3: 0 },
+    match: { 1: 0, 2: 0, 3: 0 },
+    timeline: { 1: 0, 2: 0, 3: 0 }
+  };
+  const modeHasLv2Trigger = { blitz: false, match: false, timeline: false };
+  const modeHasLv3Trigger = { blitz: false, match: false, timeline: false };
+
+  for (const doc of docs) {
+    const mode = doc.mode;
+    if (!VALID_MODES.includes(mode)) continue;
+
+    const lvl = [1, 2, 3].includes(Number(doc.level)) ? Number(doc.level) : 1;
+    const score = Number(doc.score) || 0;
+    const maxCombo = Number(doc.maxCombo) || 0;
+    const correctCount = Number(doc.correctCount) || 0;
+    const totalCount = Number(doc.totalCount) || 0;
+
+    playedModes.add(mode);
+    totalScore += score;
+    if (score > maxSingleScore) maxSingleScore = score;
+    if (maxCombo > maxComboAny) maxComboAny = maxCombo;
+    if (score > modeBest[mode]) modeBest[mode] = score;
+    if (score > levelBests[mode][lvl]) levelBests[mode][lvl] = score;
+
+    if (lvl >= 2 || (totalCount > 0 && correctCount / totalCount >= 0.5 && score >= 300)) {
+      modeHasLv2Trigger[mode] = true;
+    }
+    if (lvl === 3) {
+      modeHasLv3Trigger[mode] = true;
+      if (score >= 600) hasLevel3Clear = true;
+    }
+    if (mode === "timeline" && ((totalCount > 0 && correctCount >= Math.min(4, totalCount)) || score >= 900)) {
+      hasTimelineStar = true;
+    }
+  }
+
+  const unlockedLevels = { blitz: 1, match: 1, timeline: 1 };
+  for (const mode of VALID_MODES) {
+    if (levelBests[mode][1] >= 400 || modeHasLv2Trigger[mode]) {
+      unlockedLevels[mode] = 2;
+    }
+    if (
+      unlockedLevels[mode] >= 2 &&
+      (levelBests[mode][2] >= 900 || modeHasLv3Trigger[mode] || levelBests[mode][1] >= 1800)
+    ) {
+      unlockedLevels[mode] = 3;
+    }
+  }
+
+  const unlockedStickers = ["lac-bird"];
+  if (docs.length >= 1) unlockedStickers.push("lotus-bun");
+  if (playedModes.has("blitz")) unlockedStickers.push("hourglass-star");
+  if (modeBest.match >= 600) unlockedStickers.push("scroll-cat");
+  if (maxComboAny >= 3) unlockedStickers.push("bamboo-panda");
+  if (unlockedLevels.blitz >= 2 || unlockedLevels.match >= 2 || unlockedLevels.timeline >= 2) {
+    unlockedStickers.push("drum-buddy");
+  }
+  if (hasTimelineStar) unlockedStickers.push("hat-scholar");
+  if (playedModes.has("blitz") && playedModes.has("match") && playedModes.has("timeline")) {
+    unlockedStickers.push("lantern-glow");
+  }
+  if (maxSingleScore >= 1000) unlockedStickers.push("star-trophy");
+  if (unlockedLevels.blitz >= 3 || unlockedLevels.match >= 3 || unlockedLevels.timeline >= 3) {
+    unlockedStickers.push("dragon-baby");
+  }
+  if (hasLevel3Clear) unlockedStickers.push("turtle-sage");
+  if (totalScore >= 5000) unlockedStickers.push("trang-nguyen");
+
+  return {
+    playerLevel: computePlayerRank(totalScore),
+    totalScore,
+    gamesPlayed: docs.length,
+    levelBests,
+    unlockedLevels,
+    unlockedStickers
+  };
+}
+
 async function getTopScoresByMode(mode, limit = 5) {
   const rows = await GameScore.aggregate([
     { $match: { mode } },
@@ -35,6 +165,7 @@ async function getTopScoresByMode(mode, limit = 5) {
         _id: "$userId",
         score: { $first: "$score" },
         maxCombo: { $first: "$maxCombo" },
+        level: { $first: { $ifNull: ["$level", 1] } },
         createdAt: { $first: "$createdAt" }
       }
     },
@@ -57,7 +188,8 @@ async function getTopScoresByMode(mode, limit = 5) {
         name: { $ifNull: ["$user.name", "$user.fullName"] },
         avatar: { $ifNull: ["$user.avatar", ""] },
         score: 1,
-        maxCombo: 1
+        maxCombo: 1,
+        level: 1
       }
     }
   ]);
@@ -81,11 +213,12 @@ async function getPersonalBestMap(userId) {
 export async function getGameData(request, response) {
   const userId = request.user.sub;
 
-  const [packages, questionSets, materials, personalBest, blitzTop, matchTop, timelineTop] = await Promise.all([
+  const [packages, questionSets, materials, personalBest, progression, blitzTop, matchTop, timelineTop] = await Promise.all([
     Package.find({ status: "active" }).populate("categoryId", "name").lean(),
     QuestionSet.find({ status: "active" }).select("_id packageId").lean(),
     StudyMaterial.find({ status: "active" }).sort({ order: 1, createdAt: 1 }).lean(),
     getPersonalBestMap(userId),
+    computeUserProgression(userId),
     getTopScoresByMode("blitz", 5),
     getTopScoresByMode("match", 5),
     getTopScoresByMode("timeline", 5)
@@ -104,7 +237,7 @@ export async function getGameData(request, response) {
 
   const questions = activeSetPeriodById.size
     ? await Question.find({ questionSetId: { $in: [...activeSetPeriodById.keys()] } })
-      .select("content prompt options answerIndex explanation questionSetId")
+      .select("content prompt options answerIndex explanation difficulty questionSetId")
       .lean()
     : [];
 
@@ -117,9 +250,10 @@ export async function getGameData(request, response) {
         options: q.options,
         answerIndex: q.answerIndex,
         explanation: q.explanation || "",
+        difficulty: q.difficulty || "medium",
         period: activeSetPeriodById.get(String(q.questionSetId)) || DEFAULT_PERIOD
       }))
-  ).slice(0, 60);
+  ).slice(0, 80);
 
   const matchPairs = [];
   const seenMatchKeys = new Set();
@@ -192,6 +326,7 @@ export async function getGameData(request, response) {
     matchPairs,
     timelineEvents,
     personalBest,
+    progression,
     topScores: {
       blitz: blitzTop,
       match: matchTop,
@@ -201,11 +336,16 @@ export async function getGameData(request, response) {
 }
 
 export async function submitGameScore(request, response) {
-  const { mode, score, maxCombo = 0, correctCount = 0, totalCount = 0, timeSpent = 0 } = request.body || {};
+  const { mode, level = 1, score, maxCombo = 0, correctCount = 0, totalCount = 0, timeSpent = 0 } = request.body || {};
 
   if (!VALID_MODES.includes(mode)) {
     return response.status(400).json({ message: "Chế độ trò chơi không hợp lệ." });
   }
+  const numericLevel = Number(level);
+  if (!Number.isInteger(numericLevel) || numericLevel < 1 || numericLevel > 3) {
+    return response.status(400).json({ message: "Cấp độ trò chơi không hợp lệ (1 - 3)." });
+  }
+
   const numericScore = Number(score);
   const numericCombo = Number(maxCombo);
   const numericCorrect = Number(correctCount);
@@ -229,13 +369,17 @@ export async function submitGameScore(request, response) {
   }
 
   const userId = request.user.sub;
-  const previousBestDoc = await GameScore.findOne({ userId, mode }).sort({ score: -1 }).select("score").lean();
+  const [previousBestDoc, beforeProgression] = await Promise.all([
+    GameScore.findOne({ userId, mode }).sort({ score: -1 }).select("score").lean(),
+    computeUserProgression(userId)
+  ]);
   const previousBest = previousBestDoc?.score || 0;
   const finalScore = Math.round(numericScore);
 
   const saved = await GameScore.create({
     userId,
     mode,
+    level: numericLevel,
     score: finalScore,
     maxCombo: Math.round(numericCombo),
     correctCount: Math.round(numericCorrect),
@@ -243,15 +387,27 @@ export async function submitGameScore(request, response) {
     timeSpent: Math.round(numericTime)
   });
 
-  const [personalBest, modeTop] = await Promise.all([
+  const [personalBest, modeTop, afterProgression] = await Promise.all([
     getPersonalBestMap(userId),
-    getTopScoresByMode(mode, 5)
+    getTopScoresByMode(mode, 5),
+    computeUserProgression(userId)
   ]);
+
+  const beforeSet = new Set(beforeProgression.unlockedStickers);
+  const newlyUnlockedStickers = afterProgression.unlockedStickers.filter((id) => !beforeSet.has(id));
+  const newlyUnlockedLevel = afterProgression.unlockedLevels[mode] > beforeProgression.unlockedLevels[mode]
+    ? afterProgression.unlockedLevels[mode]
+    : null;
+  const leveledUpRank = afterProgression.playerLevel.level > beforeProgression.playerLevel.level;
 
   response.status(201).json({
     score: saved,
     isNewRecord: finalScore > 0 && finalScore > previousBest,
     personalBest,
-    modeTop
+    modeTop,
+    progression: afterProgression,
+    newlyUnlockedStickers,
+    newlyUnlockedLevel,
+    leveledUpRank
   });
 }
